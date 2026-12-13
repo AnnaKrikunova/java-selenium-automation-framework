@@ -1,0 +1,66 @@
+name: SauceDemo UI tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ui-tests:
+    name: UI tests (${{ matrix.browser }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chrome, firefox]
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Java 21 and Maven cache
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Check runner browser
+        env:
+          BROWSER: ${{ matrix.browser }}
+        run: |
+          case "$BROWSER" in
+            chrome) google-chrome --version ;;
+            firefox) firefox --version ;;
+          esac
+
+      - name: Run full suite in headless mode
+        env:
+          BROWSER: ${{ matrix.browser }}
+        timeout-minutes: 15
+        run: mvn --batch-mode --no-transfer-progress clean test -Dbrowser="$BROWSER" -Dheadless=true
+
+      - name: Generate Allure HTML report
+        if: ${{ !cancelled() && hashFiles('target/allure-results/*-result.json') != '' }}
+        timeout-minutes: 5
+        run: mvn --batch-mode --no-transfer-progress allure:report
+
+      - name: Upload Surefire, Allure and failure evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-evidence-${{ matrix.browser }}
+          path: |
+            target/surefire-reports/
+            target/allure-results/
+            target/site/allure-maven-plugin/
+            target/screenshots/
+          if-no-files-found: warn
+          retention-days: 14
